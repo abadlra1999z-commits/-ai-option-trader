@@ -7,11 +7,7 @@ import urllib.parse
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from telegram import Update
-from telegram.ext import (
-    ApplicationBuilder,
-    CommandHandler,
-    ContextTypes,
-)
+from telegram.ext import ApplicationBuilder, CommandHandler, ContextTypes
 
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
@@ -40,7 +36,7 @@ def get_market_data(symbol):
     params = urllib.parse.urlencode({
         "symbol": symbol,
         "interval": "1min",
-        "outputsize": 10,
+        "outputsize": 6,
         "apikey": api_key,
     })
 
@@ -57,6 +53,9 @@ def get_market_data(symbol):
     if "values" not in data:
         raise ValueError(data.get("message", "تعذر جلب بيانات السوق"))
 
+    if len(data["values"]) < 6:
+        raise ValueError("بيانات السوق غير كافية للتحليل")
+
     return data["values"]
 
 
@@ -67,7 +66,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "💱 /pairs - عرض الأزواج\n"
         "⏱ /timeframe - مدة التحليل\n"
         "❓ /help - المساعدة\n\n"
-        "مثال: /analyze EUR/USD"
+        "مدة التحليل: 5 دقائق"
     )
 
 
@@ -82,41 +81,49 @@ async def analyze(update: Update, context: ContextTypes.DEFAULT_TYPE):
     symbol = context.args[0].upper()
 
     await update.message.reply_text(
-        f"⏳ جارٍ جلب بيانات {symbol}..."
+        f"⏳ جارٍ تحليل {symbol} لمدة 5 دقائق..."
     )
 
     try:
         values = get_market_data(symbol)
-
         closes = [float(item["close"]) for item in values]
+
         latest = closes[0]
-        previous = closes[1]
-        oldest = closes[-1]
+        oldest = closes[5]
 
-        change = latest - previous
+        bullish = 0
+        bearish = 0
 
-        if latest > oldest:
-            trend = "📈 الاتجاه العام صاعد"
-        elif latest < oldest:
-            trend = "📉 الاتجاه العام هابط"
+        for i in range(5):
+            if closes[i] > closes[i + 1]:
+                bullish += 1
+            elif closes[i] < closes[i + 1]:
+                bearish += 1
+
+        if latest > oldest and bullish >= 3:
+            signal = "🟢 CALL"
+            strength = "متوسطة إلى قوية" if bullish >= 4 else "متوسطة"
+            trend = "صاعد"
+        elif latest < oldest and bearish >= 3:
+            signal = "🔴 PUT"
+            strength = "متوسطة إلى قوية" if bearish >= 4 else "متوسطة"
+            trend = "هابط"
         else:
-            trend = "↔️ الاتجاه متذبذب"
-
-        if change > 0:
-            movement = "ارتفاع"
-        elif change < 0:
-            movement = "انخفاض"
-        else:
-            movement = "ثبات"
+            signal = "🟡 انتظار"
+            strength = "ضعيفة أو غير واضحة"
+            trend = "متذبذب"
 
         result = (
             f"📊 تحليل {symbol}\n\n"
             f"💰 آخر سعر: {latest}\n"
-            f"📌 التغير الأخير: {movement}\n"
-            f"📈 {trend}\n"
-            f"🕐 الإطار الزمني: دقيقة واحدة\n\n"
-            "⚠️ هذا تحليل آلي مبسط وليس توصية مضمونة "
-            "للدخول في صفقة."
+            f"📈 الاتجاه: {trend}\n"
+            f"🟢 شموع صاعدة: {bullish}\n"
+            f"🔴 شموع هابطة: {bearish}\n\n"
+            f"🎯 الإشارة: {signal}\n"
+            f"💪 قوة الإشارة: {strength}\n"
+            f"⏱ مدة التحليل: 5 دقائق\n\n"
+            "⚠️ الإشارة تقديرية وليست ضمانًا للربح. "
+            "التحليل يعتمد على آخر 5 دقائق من البيانات."
         )
 
         await update.message.reply_text(result)
@@ -134,13 +141,16 @@ async def pairs(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "EUR/USD\n"
         "GBP/USD\n"
         "USD/JPY\n"
-        "AUD/USD"
+        "AUD/USD\n"
+        "USD/CAD"
     )
 
 
 async def timeframe(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
-        "الإطار الزمني الحالي: دقيقة واحدة."
+        "⏱ مدة التحليل: 5 دقائق\n"
+        "يعتمد التحليل على آخر 5 شموع، "
+        "كل شمعة مدتها دقيقة واحدة."
     )
 
 
@@ -148,7 +158,7 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "استخدم الأمر:\n"
         "/analyze EUR/USD\n\n"
-        "لتحليل زوج العملات."
+        "لتحليل زوج العملات لمدة 5 دقائق."
     )
 
 
