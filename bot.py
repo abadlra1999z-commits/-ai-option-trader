@@ -168,7 +168,7 @@ async def post_init(app):
 
 
 def main():
-    token = os.environ.get("BOT_TOKEN")
+    token = os.environ.get("BOT_TOKEN", "").strip()
 
     if not token:
         raise RuntimeError("BOT_TOKEN غير مضبوط")
